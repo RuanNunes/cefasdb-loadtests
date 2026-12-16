@@ -28,7 +28,7 @@ class ReportTests(unittest.TestCase):
             settings = {"vus": 5, "duration": 30, "p95_ms": 500}
             result = {
                 "example": "rust", "repository": "https://example.com",
-                "scenario": "Receive a webhook", "errors": ["Compose: <startup failed>"],
+                "scenario": "Product CRUD lifecycle", "errors": ["Compose: <startup failed>"],
             }
             write_report(output, settings, [result])
             report = (output / "index.html").read_text(encoding="utf-8")

@@ -8,16 +8,10 @@ import secrets
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
 K6_IMAGE = "grafana/k6:1.8.0"
-EXAMPLES = {
-    "spring": (8081, "Create and read back a product"),
-    "quarkus": (8082, "Accept a webhook and reject its replay"),
-    "go": (8080, "Read a tenant's audit timeline"),
-    "node": (8080, "Read existing and missing user preferences"),
-    "python": (8080, "Look up known and unknown inventory SKUs"),
-    "rust": (8086, "Accept a webhook and reject its replay"),
-}
+SCENARIO = "Product CRUD lifecycle"
+# Every example implements the same product API and ships the same k6 scenario; only the app port differs.
+EXAMPLES = {"spring": 8081, "quarkus": 8082, "go": 8083, "node": 8084, "python": 8085, "rust": 8086}
 
 
 def command(args, log, *, env=None, cwd=None):
@@ -29,7 +23,7 @@ def command(args, log, *, env=None, cwd=None):
 
 
 def run_example(name, settings, output, workspace):
-    port, scenario = EXAMPLES[name]
+    port = EXAMPLES[name]
     repo = f"https://github.com/RuanNunes/cefasdb-example-{name}"
     checkout = workspace / name
     project = f"cefasload-{secrets.token_hex(6)}-{name}"
@@ -39,7 +33,7 @@ def run_example(name, settings, output, workspace):
     compose = ["docker", "compose", "-p", project, "-f", str(checkout / "compose.yaml")]
     # Use a random loopback host port; k6 reaches the app over the isolated Compose network.
     env = {**os.environ, "APP_PORT": "0", "COMPOSE_PROFILES": "", "GIT_TERMINAL_PROMPT": "0"}
-    result = {"example": name, "scenario": scenario, "repository": repo, "errors": []}
+    result = {"example": name, "scenario": SCENARIO, "repository": repo, "errors": []}
 
     with (folder / "run.log").open("wb") as log:
         started = False
@@ -56,11 +50,8 @@ def run_example(name, settings, output, workspace):
                 stderr=log, cwd=workspace,
             ).strip()
             scripts = checkout / "loadtest"
-            if (scripts / "scenario.js").is_file():
-                result["source"] = "Repository"
-            else:
-                scripts = ROOT / "scenarios" / name
-                result["source"] = "Bundled"
+            if not (scripts / "scenario.js").is_file():
+                raise RuntimeError("loadtest/scenario.js not found in the repository")
             stage = "Compose"
             started = True
             code = command(compose + ["up", "-d", "--build", "--wait", "--wait-timeout", "120", "app"], log, env=env)
@@ -136,13 +127,12 @@ def write_report(output, settings, results):
         ) if metrics else ("—",) * 6
         cells = "".join(f"<td>{value}</td>" for value in values)
         commit = html.escape(result.get("commit", "")[:12])
-        source = html.escape(result.get("source", "—"))
         errors = "<br>".join(html.escape(error) for error in result["errors"])
         summary = f' · <a href="{name}/summary.json">k6 JSON</a>' if (output / name / "summary.json").is_file() else ""
         rows.append(
             f'<tr><th scope="row"><a href="{html.escape(result["repository"])}">{name}</a>'
             f'<small>{html.escape(result["scenario"])}</small><code>{commit}</code></th>'
-            f'<td>{source}</td><td><strong class="{status.lower()}">{status}</strong><small>{errors}</small></td>'
+            f'<td><strong class="{status.lower()}">{status}</strong><small>{errors}</small></td>'
             f'{cells}<td><a href="{name}/run.log">Log</a>{summary}</td></tr>'
         )
     passed = sum(not result["errors"] for result in results)
@@ -162,10 +152,10 @@ thead {{ background: #e8eef9; }} .passed {{ color: #12613b; }} .failed {{ color:
 <h1>CefasDB examples — k6 report</h1>
 <p><strong>{passed} passed · {len(results) - passed} failed</strong></p>
 <p>{settings["vus"]} VUs · {settings["duration"]} s per example · p95 target &lt; {settings["p95_ms"]} ms · <a href="report.json">Report JSON</a></p>
-<p>Scenarios perform different operations. These results are not a ranking of languages or a database benchmark.</p>
+<p>Every example implements the same product API and runs the same scenario per iteration: create, duplicate create (409), read, update, read, delete, and read the deleted product (404). Results depend on the host and each runtime&#39;s defaults; they are not a CefasDB benchmark.</p>
 <div class="scroll" role="region" aria-label="Example results" tabindex="0">
 <table>
-<thead><tr><th scope="col">Example / commit</th><th scope="col">Scenario source</th><th scope="col">Status</th><th scope="col">Requests</th><th scope="col">Req/s</th><th scope="col">p95 (ms)</th><th scope="col">HTTP failures</th><th scope="col">Checks passed</th><th scope="col">Iterations</th><th scope="col">Details</th></tr></thead>
+<thead><tr><th scope="col">Example / commit</th><th scope="col">Status</th><th scope="col">Requests</th><th scope="col">Req/s</th><th scope="col">p95 (ms)</th><th scope="col">HTTP failures</th><th scope="col">Checks passed</th><th scope="col">Iterations</th><th scope="col">Details</th></tr></thead>
 <tbody>{''.join(rows)}</tbody>
 </table>
 </div>
