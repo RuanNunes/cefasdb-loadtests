@@ -20,10 +20,12 @@ EXAMPLES = {
 }
 
 
-def command(args, log, *, env=None):
+def command(args, log, *, env=None, cwd=None):
     log.write(f"\n$ {' '.join(map(str, args))}\n".encode())
     log.flush()
-    return subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, env=env, check=False).returncode
+    return subprocess.run(
+        args, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=cwd, check=False,
+    ).returncode
 
 
 def run_example(name, settings, output, workspace):
@@ -43,12 +45,15 @@ def run_example(name, settings, output, workspace):
         started = False
         stage = "Clone"
         try:
-            code = command(["git", "clone", "--depth", "1", "--branch", "main", repo, str(checkout)], log, env=env)
+            code = command(
+                ["git", "clone", "--depth", "1", "--branch", "main", repo, str(checkout)],
+                log, env=env, cwd=workspace,
+            )
             if code:
                 raise RuntimeError(f"git clone exited with {code}")
             result["commit"] = subprocess.check_output(
                 ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True,
-                stderr=log,
+                stderr=log, cwd=workspace,
             ).strip()
             scripts = checkout / "loadtest"
             if (scripts / "scenario.js").is_file():
